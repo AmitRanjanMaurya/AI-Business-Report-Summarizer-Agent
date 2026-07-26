@@ -1,0 +1,308 @@
+{
+  "name": "AI Business Report Summarizer & Insight Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtMinute": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1120,
+        -320
+      ],
+      "id": "555bbb52-33e3-4344-855e-4e49790c7038",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM sales_data\nWHERE order_date >= (SELECT MAX(order_date) FROM sales_data) - INTERVAL '14 days'",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -896,
+        -320
+      ],
+      "id": "bb333f0e-be65-4298-9018-03e141700121",
+      "name": "Execute a SQL query",
+      "credentials": {
+        "postgres": {
+          "id": "eKIVKHFRqAXcgPaw",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(item => item.json);\n\nconst currentEnd = new Date(Math.max(...rows.map(r => new Date(r.order_date))));\nconst currentStart = new Date(currentEnd);\ncurrentStart.setDate(currentStart.getDate() - 6);\n\nconst previousEnd = new Date(currentStart);\npreviousEnd.setDate(previousEnd.getDate() - 1);\nconst previousStart = new Date(previousEnd);\npreviousStart.setDate(previousStart.getDate() - 6);\n\nfunction inRange(date, start, end) {\n  const d = new Date(date);\n  return d >= start && d <= end;\n}\n\nconst current = rows.filter(r => inRange(r.order_date, currentStart, currentEnd));\nconst previous = rows.filter(r => inRange(r.order_date, previousStart, previousEnd));\n\nfunction sum(arr, key) {\n  return arr.reduce((acc, r) => acc + parseFloat(r[key] || 0), 0);\n}\n\nfunction groupSum(arr, groupKey, sumKey) {\n  const groups = {};\n  arr.forEach(r => {\n    const key = r[groupKey];\n    groups[key] = (groups[key] || 0) + parseFloat(r[sumKey] || 0);\n  });\n  return groups;\n}\n\nconst totalRevenue = Math.round(sum(current, \"sales\") * 100) / 100;\nconst prevRevenue = Math.round(sum(previous, \"sales\") * 100) / 100;\nconst revenueChangePct = prevRevenue ? Math.round(((totalRevenue - prevRevenue) / prevRevenue) * 10000) / 100 : 0;\n\nconst catCurrent = groupSum(current, \"category\", \"sales\");\nconst catPrevious = groupSum(previous, \"category\", \"sales\");\n\nconst sortedCats = Object.entries(catCurrent).sort((a, b) => b[1] - a[1]);\nconst topCategories = sortedCats.slice(0, 3).map(([name, revenue]) => ({ name, revenue: Math.round(revenue * 100) / 100 }));\nconst bottomCategories = sortedCats.length > 3 ? sortedCats.slice(-3).map(([name, revenue]) => ({ name, revenue: Math.round(revenue * 100) / 100 })) : [];\n\nconst anomalies = [];\nObject.entries(catCurrent).forEach(([cat, val]) => {\n  if (catPrevious[cat] && catPrevious[cat] > 0) {\n    const change = ((val - catPrevious[cat]) / catPrevious[cat]) * 100;\n    if (change <= -20) anomalies.push(`${cat} revenue dropped ${Math.abs(Math.round(change * 10) / 10)}% vs last period`);\n    else if (change >= 30) anomalies.push(`${cat} revenue spiked ${Math.round(change * 10) / 10}% vs last period`);\n  }\n});\n\nconst regionCurrent = groupSum(current, \"region\", \"sales\");\nconst sortedRegions = Object.entries(regionCurrent).sort((a, b) => b[1] - a[1]);\nconst topRegions = sortedRegions.slice(0, 3).map(([name, revenue]) => ({ name, revenue: Math.round(revenue * 100) / 100 }));\nconst topRegionPct = topRegions.length ? Math.round((topRegions[0].revenue / totalRevenue) * 10000) / 100 : 0;\n\nconst totalProfit = Math.round(sum(current, \"profit\") * 100) / 100;\nconst profitMarginPct = totalRevenue ? Math.round((totalProfit / totalRevenue) * 10000) / 100 : 0;\n\nconst orderVolume = current.length;\nconst orderVolumePrev = previous.length;\nconst orderChangePct = orderVolumePrev ? Math.round(((orderVolume - orderVolumePrev) / orderVolumePrev) * 10000) / 100 : 0;\n\nconst stats = {\n  period: `${currentStart.toISOString().split(\"T\")[0]} to ${currentEnd.toISOString().split(\"T\")[0]}`,\n  total_revenue: totalRevenue,\n  revenue_change_pct: revenueChangePct,\n  top_categories: topCategories,\n  bottom_categories: bottomCategories,\n  top_regions: topRegions,\n  top_region_pct_of_total: topRegionPct,\n  anomalies: anomalies,\n  profit_margin_pct: profitMarginPct,\n  order_volume: orderVolume,\n  order_volume_change_pct: orderChangePct,\n};\n\nreturn [{ json: stats }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -672,
+        -320
+      ],
+      "id": "8219fc6a-976c-4944-8cd9-fdb4806dd06d",
+      "name": "compute stats"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: \"deepseek-v4-flash\",\n  max_tokens: 800,\n  messages: [\n    {\n      role: \"system\",\n      content: \"You are a senior business analyst with 10 years of retail experience. You write sharp, numbers-backed executive summaries. You never invent numbers, you only use the exact figures given in the data below. If a number isn't in the data, don't mention it.\"\n    },\n    {\n      role: \"user\",\n      content: \"Given the following business performance data, write an executive summary for a business leader.\\n\\nData:\\n\" + JSON.stringify($json) + \"\\n\\nYour summary must include:\\n1. A 2-sentence headline of overall performance\\n2. Top 3 key insights\\n3. Any risks or anomalies that need attention\\n4. 2-3 specific, actionable recommendations tied to specific numbers\\n\\nImportant: Do not calculate any percentages or ratios yourself, only use numbers exactly as given (e.g. use top_region_pct_of_total directly). Keep it under 200 words.\"\n    }\n  ]\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -448,
+        -320
+      ],
+      "id": "70544e8a-b1ad-4bb5-ae8b-7c10210f6193",
+      "name": "Generate Summary",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "your-credential-id",
+          "name": "Header Auth account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const summary = $input.first().json.choices[0].message.content;\nconst stats = $(\"compute stats\").first().json;\n\nfunction extractNumbers(text) {\n  const cleaned = text.replace(/\\$/g, \"\").replace(/,/g, \"\").replace(/%/g, \"\");\n  const matches = cleaned.match(/-?\\d+\\.?\\d*/g) || [];\n  return matches.map(Number);\n}\n\nfunction flattenStatsNumbers(obj, numbers = []) {\n  if (Array.isArray(obj)) {\n    obj.forEach(item => flattenStatsNumbers(item, numbers));\n  } else if (typeof obj === \"object\" && obj !== null) {\n    Object.values(obj).forEach(v => flattenStatsNumbers(v, numbers));\n  } else if (typeof obj === \"number\") {\n    numbers.push(obj);\n  } else if (typeof obj === \"string\") {\n    if (/^\\d{4}-\\d{2}-\\d{2}/.test(obj)) return numbers;\n    numbers.push(...extractNumbers(obj));\n  }\n  return numbers;\n}\n\nconst cleanedSummary = summary.replace(/[A-Za-z]+ \\d{1,2}[–\\-,]*\\s*\\d{0,2},?\\s*\\d{4}/g, \"\");\nconst summaryNumbers = extractNumbers(cleanedSummary);\nconst statsNumbers = flattenStatsNumbers(stats);\n\nconst unmatched = summaryNumbers.filter(num => {\n  if (Math.abs(num) < 10) return false;\n  return !statsNumbers.some(s => Math.abs(Math.abs(num) - Math.abs(s)) <= 0.5);\n});\n// TEMPORARY TEST LINE - baad me hata dena\n// unmatched.push(9999);\n\nreturn [{\n  json: {\n    summary: summary,\n    stats: stats,\n    is_clean: unmatched.length === 0,\n    unmatched_numbers: unmatched\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        -320
+      ],
+      "id": "be5ef88e-e336-4279-aa41-923ec15fc4e3",
+      "name": "Validate Summary"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "115382a5-67a4-4914-bcb4-2f3e176323e9",
+              "leftValue": "={{ $json.is_clean }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        -32,
+        -320
+      ],
+      "id": "e9d847a4-813d-4395-84b3-534ca6edb5d6",
+      "name": "Check Clean"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "aeb7470b-79a1-4005-93f3-211464e9e977",
+              "name": "formatted_message",
+              "value": "={{ \"📊 Weekly Business Summary — \" + $json.stats.period + \"\\n\\n\" + $json.summary }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        176,
+        -384
+      ],
+      "id": "bd80247a-7f13-4e04-8256-340cfa31fb89",
+      "name": "Format Message"
+    },
+    {
+      "parameters": {
+        "fromEmail": "your-email@example.com",
+        "toEmail": "your-email@example.com",
+        "subject": "={{ \"Weekly Business Summary - \" + $json.stats.period }}",
+        "emailFormat": "text",
+        "text": "={{ $json.formatted_message }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        384,
+        -384
+      ],
+      "id": "67db9b37-cba7-4d16-ac26-432f8b55f09c",
+      "name": "Send an Email",
+      "webhookId": "2710ea2a-f0e9-441c-aafa-f7b926e0fdef",
+      "credentials": {
+        "smtp": {
+          "id": "D06aiEbiBWX8S84t",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "your-email@example.com",
+        "toEmail": "your-email@example.com",
+        "subject": "⚠️ Summary validation failed",
+        "emailFormat": "text",
+        "text": "={{ \"Unmatched numbers found: \" + JSON.stringify($json.unmatched_numbers) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        176,
+        -224
+      ],
+      "id": "b2318178-88fd-438b-a730-ef60daba1eef",
+      "name": "Hallucination Alert",
+      "webhookId": "eda8c019-67f2-4815-bc38-d6e86f3c9f6d",
+      "credentials": {
+        "smtp": {
+          "id": "D06aiEbiBWX8S84t",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Execute a SQL query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute a SQL query": {
+      "main": [
+        [
+          {
+            "node": "compute stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "compute stats": {
+      "main": [
+        [
+          {
+            "node": "Generate Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Summary": {
+      "main": [
+        [
+          {
+            "node": "Validate Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Summary": {
+      "main": [
+        [
+          {
+            "node": "Check Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Clean": {
+      "main": [
+        [
+          {
+            "node": "Format Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hallucination Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Message": {
+      "main": [
+        [
+          {
+            "node": "Send an Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "5d8db0a2-aa17-4f27-b6a0-9289e46eb437",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "55c71f158425ef48b4c798272b85c5d71c22617a39b9b0f3d52bcee38db0d808"
+  },
+  "nodeGroups": [],
+  "id": "x3Gc415NoCGYpg5T",
+  "tags": []
+}

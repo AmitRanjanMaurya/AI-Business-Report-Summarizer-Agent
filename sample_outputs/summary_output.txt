@@ -1,0 +1,16 @@
+**Executive Summary – Week Ending Dec 30, 2017**
+
+Revenue of $15,210.89 fell 21.82% versus the prior period as a steep 47.9% drop in Office Supplies and a 13.54% decline in order volume outweighed a Technology spike of 73.3%. Profit margin held at 19.43%, but the West region (48.61% of total revenue at $7,394.75) remains the critical anchor.
+
+**Key Insights**  
+1. Office Supplies, our top category at $5,446.15, plunged 47.9% – the primary revenue driver downward.  
+2. Technology surged 73.3% to $4,333.67, offering a clear growth lever.  
+3. The West region alone contributed 48.61% of total revenue, underscoring geographic concentration risk.
+
+**Risks & Anomalies**  
+The Office Supplies anomaly (-47.9%) and the -13.54% order volume drop signal possible inventory, pricing, or demand issues that need immediate investigation to prevent further erosion.
+
+**Recommendations**  
+- **Investigate Office Supplies decline (47.9%).** Audit stock levels, supplier lead times, and competitor pricing.  
+- **Scale Technology’s spike (73.3%).** Bundle with Furniture ($5,431.06) and target the West region (48.61% of revenue) to cross-sell.  
+- **Reverse order volume drop (13.54%).** Launch limited-time offers or loyalty incentives to drive transactions.

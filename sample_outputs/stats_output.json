@@ -1,0 +1,42 @@
+{
+  "period": "2017-12-24 to 2017-12-30",
+  "total_revenue": 15210.89,
+  "revenue_change_pct": -21.82,
+  "top_categories": [
+    {
+      "name": "Office Supplies",
+      "revenue": 5446.15
+    },
+    {
+      "name": "Furniture",
+      "revenue": 5431.06
+    },
+    {
+      "name": "Technology",
+      "revenue": 4333.67
+    }
+  ],
+  "bottom_categories": [],
+  "top_regions": [
+    {
+      "name": "West",
+      "revenue": 7394.75
+    },
+    {
+      "name": "South",
+      "revenue": 3952.98
+    },
+    {
+      "name": "East",
+      "revenue": 1947.83
+    }
+  ],
+  "top_region_pct_of_total": 48.61,
+  "anomalies": [
+    "Office Supplies revenue dropped 47.9% vs last period",
+    "Technology revenue spiked 73.3% vs last period"
+  ],
+  "profit_margin_pct": 19.43,
+  "order_volume": 83,
+  "order_volume_change_pct": -13.54
+}
